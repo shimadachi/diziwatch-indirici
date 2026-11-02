@@ -49,6 +49,8 @@ def make_window(qtbot, settings: Settings, config_file: Path, connector=None) ->
 def open_show(qtbot, window: MainWindow) -> None:
     window.search_input.setText("test")
     qtbot.keyClick(window.search_input, Qt.Key.Key_Return)
+    # The search's own result: a show opened earlier can already be on screen.
+    qtbot.waitUntil(lambda: window.series_model.rowCount() == 1)
     qtbot.waitUntil(lambda: window.pages.currentIndex() == PAGE_SHOW)
     qtbot.waitUntil(lambda: window.episode_model.rowCount() == 2)
 
