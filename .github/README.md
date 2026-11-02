@@ -22,7 +22,7 @@ işini [yt-dlp](https://github.com/yt-dlp/yt-dlp) yapar.
 <table>
   <tr>
     <td width="50%"><img src="../assets/screenshots/kesfet.webp" alt="Keşfet ve yeni bölümler"></td>
-    <td width="50%"><img src="../assets/screenshots/arama.webp" alt="Adachi to Shimamura araması"></td>
+    <td width="50%"><img src="../assets/screenshots/arama.webp" alt="berserk araması"></td>
   </tr>
   <tr>
     <td width="50%"><img src="../assets/screenshots/tum-diziler.webp" alt="Tüm diziler kataloğu"></td>
