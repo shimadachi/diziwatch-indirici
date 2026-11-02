@@ -647,6 +647,21 @@ def test_video_that_never_shows_a_frame_times_out(qtbot) -> None:
     assert view.message.text() == "Görüntü gelmiyor"
 
 
+def test_audio_output_is_made_by_qt_not_python(qtbot) -> None:
+    # Qt's audio thread disconnects from the output when playback stops. A
+    # Python-made output needs the GIL for that, which stop() itself holds
+    # while it waits on that thread: the app (and CI) froze in stop().
+    from shiboken6 import Shiboken
+
+    from series_dl.gui.playerview import PlayerView
+
+    view = PlayerView()
+    qtbot.addWidget(view)
+    view._ensure_audio()
+    assert view.player.audioOutput() is view.audio
+    assert not Shiboken.createdByPython(view.audio)
+
+
 def test_video_surface_hands_frames_to_the_gpu_view(qtbot) -> None:
     from PySide6.QtGui import QColor, QImage
     from PySide6.QtMultimedia import QVideoFrame

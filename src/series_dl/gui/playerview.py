@@ -36,6 +36,7 @@ from PySide6.QtMultimedia import (
     QVideoFrame,
     QVideoSink,
 )
+from PySide6.QtQml import QQmlComponent
 from PySide6.QtQuickWidgets import QQuickWidget
 from PySide6.QtWidgets import (
     QHBoxLayout,
@@ -661,9 +662,22 @@ QPushButton:hover {{ background: {hover}; }}
         # Created on first use, so a broken sound setup can't stop the app
         # from starting; playback then simply has no sound.
         if self.audio is None:
+            # Made by Qt (through QML), not by Python. Qt's audio thread
+            # disconnects from the output when playback stops; for an output
+            # Python made, that needs the GIL, which player.stop() holds while
+            # it waits for that thread, and the two froze each other.
+            component = QQmlComponent(self.surface.view.engine())
+            component.setData(b"import QtMultimedia\nAudioOutput {}", QUrl())
+            audio = component.create()
+            if audio is None:
+                for error in component.errors():
+                    print(f"[ses] {error.toString()}", file=sys.stderr, flush=True)
+                return
             self.devices = QMediaDevices(self)
             self.devices.audioOutputsChanged.connect(self._outputs_changed)
-            self.audio = QAudioOutput(QMediaDevices.defaultAudioOutput(), self)
+            self.audio = audio
+            self.audio.setParent(self)
+            self.audio.setDevice(QMediaDevices.defaultAudioOutput())
             self.audio.setVolume(self._volume)
             self.audio.setMuted(self._muted)
             self.player.setAudioOutput(self.audio)
