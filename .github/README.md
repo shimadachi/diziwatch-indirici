@@ -38,7 +38,7 @@ işini [yt-dlp](https://github.com/yt-dlp/yt-dlp) yapar.
 
 - **Keşfet** — tek bir arama kutusu, afişlerle dolu bir sonuç ızgarası ve her
   dizi için kendi afişinden bulanıklaştırılmış bir arka planın üstünde yılı,
-  açıklaması ve bölümleri. İndirme düğmesinin rengi dizinin afişinden gelir.
+  açıklaması ve bölümleri.
 - **İzle** — uygulamanın içinde bir oynatıcı. Her bölümün yanında bir oynat
   düğmesi var: indirilmiş bölümler ("İndirildi") diskten, diğerleri
   indirilmeden oynar. İndirilenler'de biten bölümler tıklayınca, `Enter`'la ya
@@ -84,7 +84,7 @@ Gerekenler:
   hazır tek dosyası (genellikle `.mp4`) indirilir.
 
 ```bash
-git clone <depo-adresi> diziwatch-indirici
+git clone https://github.com/shimadachi/diziwatch-indirici.git
 cd diziwatch-indirici
 uv sync
 uv run diziwatch-indirici
