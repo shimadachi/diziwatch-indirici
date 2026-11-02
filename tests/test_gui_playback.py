@@ -216,7 +216,7 @@ def test_next_episode_and_the_end(qtbot, settings, config_file) -> None:
     assert view.message.text() == "Bölüm bitti"
     assert view.primary.text() == "Sonraki bölümü oynat"
     # The last picture stays, dimmed, rather than cutting to black.
-    assert view.surface._frame is not None
+    assert view.surface.output.videoFrame().isValid()
     assert view.surface.dimmed
 
     qtbot.mouseClick(view.primary, Qt.MouseButton.LeftButton)
@@ -645,6 +645,35 @@ def test_video_that_never_shows_a_frame_times_out(qtbot) -> None:
     view._check_frames()
     assert view.state == STATE_ERROR
     assert view.message.text() == "Görüntü gelmiyor"
+
+
+def test_video_surface_hands_frames_to_the_gpu_view(qtbot) -> None:
+    from PySide6.QtGui import QColor, QImage
+    from PySide6.QtMultimedia import QVideoFrame
+
+    from series_dl.gui.playerview import VideoSurface
+
+    surface = VideoSurface()
+    qtbot.addWidget(surface)
+    assert surface.view.rootObject() is not None, surface.view.errors()
+    image = QImage(64, 36, QImage.Format.Format_RGB32)
+    image.fill(QColor("#ff0000"))
+
+    surface.sink.setVideoFrame(QVideoFrame(image))
+    assert surface.frames == 1
+    assert surface.output.videoFrame().toImage().pixelColor(10, 10) == QColor("#ff0000")
+    # Playback stopping sends an empty frame; the last picture stays.
+    surface.sink.setVideoFrame(QVideoFrame())
+    assert surface.output.videoFrame().isValid()
+    # Qt's subtitle text is drawn by the player's own captions, not twice.
+    surface.sink.setSubtitleText("Merhaba")
+    assert surface.output.subtitleText() == ""
+
+    surface.set_dimmed(True)
+    assert surface.view.rootObject().property("dimmed") is True
+    surface.clear()
+    assert surface.frames == 0
+    assert not surface.output.videoFrame().isValid()
 
 
 def test_format_time() -> None:

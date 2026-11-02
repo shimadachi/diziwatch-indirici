@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import sys
+from importlib.resources import files
 
 from PySide6.QtCore import (
     QEvent,
     QLocale,
     QObject,
     QPoint,
-    QRectF,
     QSize,
     Qt,
     QTimer,
@@ -36,6 +36,7 @@ from PySide6.QtMultimedia import (
     QVideoFrame,
     QVideoSink,
 )
+from PySide6.QtQuickWidgets import QQuickWidget
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -54,6 +55,7 @@ from series_dl.gui.subtitles import SubtitleTrack, clean_text, language_label, n
 from series_dl.gui.theme import display_font, heading_font, mix, on_color, ui_font
 from series_dl.gui.widgets import plain_label
 
+VIDEO_QML = files("series_dl.gui").joinpath("resources/video.qml")
 SEEK_STEP_MS = 10_000
 VOLUME_STEP = 0.05
 HIDE_AFTER_MS = 2500
@@ -75,54 +77,57 @@ def format_time(ms: int) -> str:
 
 
 class VideoSurface(QWidget):
-    """Paints the current frame letterboxed on black; the controls sit on top."""
+    """The current frame letterboxed on black; the controls sit on top.
+
+    Qt Quick's VideoOutput draws the frames, so the graphics card converts and
+    scales them: done with QPainter, that took the GUI thread 5-20 ms a frame.
+    """
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        # The player plays into this sink, and its frames go on to the
+        # VideoOutput's. Fed by the player directly, VideoOutput would also
+        # draw the subtitles Qt finds in the file, over the app's own.
         self.sink = QVideoSink(self)
         self.sink.videoFrameChanged.connect(self._frame_changed)
-        self._frame: QVideoFrame | None = None
         self.frames = 0
         self.dimmed = False  # behind "Bölüm bitti" and errors
-        self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
+
+        self.view = QQuickWidget(self)
+        self.view.setResizeMode(QQuickWidget.ResizeMode.SizeRootObjectToView)
+        self.view.setClearColor(Qt.GlobalColor.black)
+        # Clicks and the pointer belong to the surface, which PlayerView watches.
+        self.view.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.view.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.view.setSource(QUrl.fromLocalFile(str(VIDEO_QML)))
+        self._root = self.view.rootObject()
+        if self._root is None:
+            # A broken install: the app still works, playback shows no picture.
+            for error in self.view.errors():
+                print(f"[görüntü] {error.toString()}", file=sys.stderr, flush=True)
+            self.output = QVideoSink(self)
+        else:
+            self.output = self._root.property("videoSink")
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.view)
 
     def _frame_changed(self, frame: QVideoFrame) -> None:
         # The decoder sends an empty frame when playback stops; keep the last
         # picture instead, so the end of an episode doesn't cut to black.
         if not frame.isValid():
             return
-        self._frame = frame
         self.frames += 1
-        self.update()
+        self.output.setVideoFrame(frame)
 
     def set_dimmed(self, dimmed: bool) -> None:
-        if dimmed != self.dimmed:
-            self.dimmed = dimmed
-            self.update()
+        self.dimmed = dimmed
+        if self._root is not None:
+            self._root.setProperty("dimmed", dimmed)
 
     def clear(self) -> None:
-        self._frame = None
         self.frames = 0
-        self.update()
-
-    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802 - Qt API
-        painter = QPainter(self)
-        painter.fillRect(self.rect(), Qt.GlobalColor.black)
-        if self._frame is not None:
-            image = self._frame.toImage()
-            if not image.isNull():
-                size = image.size().scaled(self.size(), Qt.AspectRatioMode.KeepAspectRatio)
-                target = QRectF(
-                    (self.width() - size.width()) / 2,
-                    (self.height() - size.height()) / 2,
-                    size.width(),
-                    size.height(),
-                )
-                painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-                painter.drawImage(target, image)
-                if self.dimmed:
-                    painter.fillRect(target, QColor(0, 0, 0, 150))
-        painter.end()
+        self.output.setVideoFrame(QVideoFrame())
 
 
 class SeekBar(QSlider):
@@ -1012,7 +1017,7 @@ QPushButton:hover {{ background: {hover}; }}
         # Above the controls while they show, near the bottom edge otherwise.
         bottom = BOTTOM_HEIGHT - 6 if not self.bottom_bar.isHidden() else 36
         self.captions.setGeometry(0, 0, self.surface.width(), self.surface.height() - bottom)
-        self.captions.lower()  # under the control bars and messages
+        self.captions.stackUnder(self.top_bar)  # over the picture, under the controls
 
     def _place_center(self) -> None:
         width = min(520, self.surface.width() - 48)

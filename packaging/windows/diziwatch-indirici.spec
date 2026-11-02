@@ -49,6 +49,7 @@ a = Analysis(
         (str(root / "build" / "ffmpeg"), "ffmpeg"),
     ],
     hiddenimports=collect_submodules("series_dl") + collect_submodules("yt_dlp.extractor"),
+    hookspath=[str(Path(SPECPATH) / "hooks")],
     excludes=["tkinter", "pytest", "pytestqt"],
 )
 pyz = PYZ(a.pure)
