@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="diziwatch-indirici logo">
+  <rect x="2" y="2" width="252" height="252" rx="56" fill="#16121d" stroke="#3a3147" stroke-width="4"/>
+  <!-- A lowercase d (dizi) whose bowl is a play button -->
+  <g transform="translate(14 -2)"><circle cx="112" cy="150" r="56" fill="none" stroke="#f1ecf7" stroke-width="20"/><path d="M168 52 V206" fill="none" stroke="#f1ecf7" stroke-width="20" stroke-linecap="round"/><path d="M100 126 L138 150 L100 174 Z" fill="#f2b544" stroke="#f2b544" stroke-width="8" stroke-linejoin="round"/></g>
+</svg>

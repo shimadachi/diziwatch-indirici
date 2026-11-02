@@ -1,0 +1,27 @@
+; Build-time stand-in for Windows' own icuuc.dll, which Wine lacks.
+; Qt6Core imports these by their plain names; the official ICU build exports
+; them with a version suffix, so each one forwards to icuuc@V@.dll.
+; Without it, PyInstaller cannot load Qt under Wine and leaves out Qt's plugins.
+; Never shipped: on Windows 10/11 the system icuuc.dll is used.
+LIBRARY icuuc
+EXPORTS
+  ucnv_cbFromUWriteUChars=icuuc@V@.ucnv_cbFromUWriteUChars_@V@
+  ucnv_cbToUWriteUChars=icuuc@V@.ucnv_cbToUWriteUChars_@V@
+  ucnv_close=icuuc@V@.ucnv_close_@V@
+  ucnv_countAvailable=icuuc@V@.ucnv_countAvailable_@V@
+  ucnv_fromUCountPending=icuuc@V@.ucnv_fromUCountPending_@V@
+  ucnv_fromUnicode=icuuc@V@.ucnv_fromUnicode_@V@
+  ucnv_getAvailableName=icuuc@V@.ucnv_getAvailableName_@V@
+  ucnv_getFromUCallBack=icuuc@V@.ucnv_getFromUCallBack_@V@
+  ucnv_getMaxCharSize=icuuc@V@.ucnv_getMaxCharSize_@V@
+  ucnv_getName=icuuc@V@.ucnv_getName_@V@
+  ucnv_getStandardName=icuuc@V@.ucnv_getStandardName_@V@
+  ucnv_getToUCallBack=icuuc@V@.ucnv_getToUCallBack_@V@
+  ucnv_open=icuuc@V@.ucnv_open_@V@
+  ucnv_reset=icuuc@V@.ucnv_reset_@V@
+  ucnv_setFromUCallBack=icuuc@V@.ucnv_setFromUCallBack_@V@
+  ucnv_setToUCallBack=icuuc@V@.ucnv_setToUCallBack_@V@
+  ucnv_toUCountPending=icuuc@V@.ucnv_toUCountPending_@V@
+  ucnv_toUnicode=icuuc@V@.ucnv_toUnicode_@V@
+  UCNV_FROM_U_CALLBACK_SUBSTITUTE=icuuc@V@.UCNV_FROM_U_CALLBACK_SUBSTITUTE_@V@
+  UCNV_TO_U_CALLBACK_SUBSTITUTE=icuuc@V@.UCNV_TO_U_CALLBACK_SUBSTITUTE_@V@

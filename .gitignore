@@ -1,0 +1,16 @@
+# Build output
+dist/
+build/
+*.egg-info/
+
+# Environments and caches
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Local-only: unused logo drafts and the GitHub wiki (its own git repo)
+assets/drafts/
+wiki/
