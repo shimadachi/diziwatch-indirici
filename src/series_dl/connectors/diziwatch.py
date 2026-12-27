@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import itertools
 import json
 import re
 import shutil
 import sys
 import threading
+import time
 import urllib.parse
 import urllib.request
 from collections.abc import Callable, Sequence
@@ -489,6 +491,101 @@ def _player_config(embed: str) -> dict[str, Any] | None:
     except ValueError:
         return None
     return value if isinstance(value, dict) else None
+
+
+_DIGITS = "0123456789abcdefghijklmnopqrstuvwxyz"
+# Where the helper is defined, not merely mentioned (``if(window.NP_GATE)``).
+_GATE_HELPER = re.compile(
+    r"""function\s+NP_GATE\b|\bNP_GATE\b(?:["']\s*\])?\s*=(?!=)"""
+)
+_GATE_CHECK = re.compile(r"\[([0-7])\]\s*>>>\s*(\d+)\s*\)?\s*===?\s*0")
+_GATE_BASE = re.compile(r"toString\((\d+)\)")
+# The site asks for 12 bits (a few thousand hashes). Each extra bit doubles the
+# work; 20 bits take seconds, so anything harder is refused, not attempted.
+_GATE_MAX_BITS = 20
+_GATE_TIMEOUT = 30.0  # seconds
+
+
+def _to_base(value: int, base: int) -> str:
+    """``value.toString(base)`` as JavaScript writes it, for bases 2 to 36."""
+    result = ""
+    while value:
+        value, remainder = divmod(value, base)
+        result = _DIGITS[remainder] + result
+    return result or "0"
+
+
+def _sha256_words(text: str) -> list[int]:
+    digest = hashlib.sha256(text.encode("utf-8")).digest()
+    return [int.from_bytes(digest[i : i + 4], "big") for i in range(0, 32, 4)]
+
+
+def _gate_salt(code: str) -> str:
+    match = re.search(r"String\.fromCharCode\(([\d,\s]+)\)", code)
+    if match:
+        values = [int(value) for value in re.findall(r"\d+", match.group(1))]
+        return "".join(chr(value) for value in values if 0 <= value <= 0x10FFFF)
+    match = re.search(r"""_torn\s*=\s*(?:"([^"]*)"|'([^']*)')""", code)
+    return (match.group(1) or match.group(2) or "") if match else ""
+
+
+def _solve_gate(prefix: str, word: int, bits: int, base: int) -> str:
+    """The first counter whose hash has ``bits`` leading zeros in ``word``."""
+    if not 1 <= bits <= _GATE_MAX_BITS:
+        raise RuntimeError(f"Unsupported player gate difficulty ({bits} bits)")
+    shift = 32 - bits
+    deadline = time.monotonic() + _GATE_TIMEOUT
+    for counter in itertools.count():
+        candidate = _to_base(counter, base)
+        if _sha256_words(prefix + candidate)[word] >> shift == 0:
+            return candidate
+        if counter % 4096 == 4095 and time.monotonic() > deadline:
+            break
+    raise RuntimeError("Solving the player gate took too long")
+
+
+def _gate_proof(gate: dict[str, Any], embed: str) -> str:
+    """Solve the player's proof-of-work gate; ``&p=<proof>`` unlocks its URLs.
+
+    Newer NP players carry ``gate: {n, b}``. The inline ``NP_GATE`` helper
+    hashes ``n:<salt>:<counter in base 36>`` until the top 12 bits of one word
+    are zero; without that helper the player falls back to ``n:<counter>``
+    with ``b`` leading zero bits.
+
+    Raises ``RuntimeError`` when the helper is there but can't be read: a
+    guessed proof would only surface later, as a stream that won't open.
+    """
+    nonce = str(gate["n"])
+    helper = _GATE_HELPER.search(embed)
+    if helper:
+        code = embed[helper.start() : helper.start() + 4000]
+        salt = _gate_salt(code)
+        check = _GATE_CHECK.search(code)
+        base_match = _GATE_BASE.search(code)
+        base = int(base_match.group(1)) if base_match else 0
+        if not salt or not check or not 2 <= base <= 36:
+            raise RuntimeError("The player gate has changed and can't be solved")
+        word, shift = int(check.group(1)), int(check.group(2))
+        return _solve_gate(f"{nonce}:{salt}:", word, 32 - shift, base)
+    try:
+        bits = int(gate.get("b") or 12)
+    except (TypeError, ValueError):
+        bits = 12
+    return _solve_gate(f"{nonce}:", 0, bits, 10)
+
+
+def _apply_gate(config: dict[str, Any], embed: str) -> None:
+    """Append the solved gate proof to the NP config's source and subtitle URLs."""
+    gate = config.get("gate")
+    if not isinstance(gate, dict) or not gate.get("n"):
+        return
+    suffix = f"&p={_gate_proof(gate, embed)}"
+    for source in config.get("sources") or []:
+        if isinstance(source, dict) and isinstance(source.get("master"), str):
+            source["master"] += suffix
+    for subtitle in config.get("subtitles") or []:
+        if isinstance(subtitle, dict) and isinstance(subtitle.get("url"), str):
+            subtitle["url"] += suffix
 
 
 def _open_player_source(
@@ -990,6 +1087,9 @@ class DiziwatchConnector(SeriesConnector):
         enc = player.get("enc")
         key = player.get("k")
         if not enc or not key:
+            copyright_info = player.get("copyright")
+            if isinstance(copyright_info, dict) and copyright_info.get("text"):
+                raise RuntimeError(str(copyright_info["text"]))
             raise RuntimeError("No playable source for this episode")
 
         iframe_url = _absolute(_decrypt_iframe(enc, key))
@@ -997,6 +1097,7 @@ class DiziwatchConnector(SeriesConnector):
 
         config = _player_config(embed)
         if config is not None:
+            _apply_gate(config, embed)
             subtitles = find_subtitles(config, iframe_url)
             sources = [s for s in config.get("sources") or [] if s.get("master")]
             if sources:

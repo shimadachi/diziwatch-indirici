@@ -1173,3 +1173,144 @@ def test_download_progress_runs_once_across_video_and_audio(
     assert result.ok, result.error
     assert progress and progress[-1] == 1.0
     assert progress == sorted(progress), progress
+
+
+NP_GATE_SCRIPT = (
+    "window.NP_GATE=function(_wc,_igf){var _torn=String.fromCharCode("
+    "111,50,79,121,106,54,69,119,71,80);for(var _vq=0;_vq<1e8;_vq++){"
+    "var _lcd=_vq.toString(36);if((_igf(_wc+':'+_torn+':'+_lcd)[3]>>>20)===0)"
+    "return _lcd;}return \"\";};"
+)
+
+
+def test_resolve_stream_appends_the_player_gate_proof_to_sources_and_subtitles(
+    monkeypatch: pytest.MonkeyPatch, settings: Settings
+) -> None:
+    enc = make_enc("//four.example/iframe.php?v=abc", "secret")
+    page = flight({"player": {"enc": enc, "k": "secret"}})
+    config = {
+        "gate": {"n": "test123", "b": 12},
+        "sources": [{"master": "https://cdn/master.m3u8"}],
+        "subtitles": [
+            {"label": "Türkçe", "lang": "tr", "url": "https://four.example/nsub.php?v=tr"}
+        ],
+    }
+    embed = (
+        f"<script>{NP_GATE_SCRIPT}\n"
+        f"window.NP_CONFIG = {json.dumps(config, ensure_ascii=False)};</script>"
+    )
+    episode_url = "https://diziwatch.app/dizi/show/sezon-1/bolum-1"
+    responses = {
+        episode_url: page,
+        "https://four.example/iframe.php?v=abc": embed,
+    }
+    monkeypatch.setattr(diziwatch, "_http", lambda url, **kwargs: responses[url])
+    episode = Episode(id="e1", series_title="Show", season=1, episode=1, url=episode_url)
+
+    stream = DiziwatchConnector(settings).stream(episode)
+
+    assert stream.url == "https://cdn/master.m3u8&p=35v"
+    assert [s.url for s in stream.subtitles] == [
+        "https://four.example/nsub.php?v=tr&p=35v"
+    ]
+
+
+def test_resolve_stream_falls_back_to_the_gate_bits_without_np_gate(
+    monkeypatch: pytest.MonkeyPatch, settings: Settings
+) -> None:
+    enc = make_enc("//four.example/iframe.php?v=abc", "secret")
+    page = flight({"player": {"enc": enc, "k": "secret"}})
+    config = {
+        "gate": {"n": "abc", "b": 8},
+        "sources": [{"master": "https://cdn/master.m3u8"}],
+    }
+    embed = f"<script>window.NP_CONFIG = {json.dumps(config)};</script>"
+    responses = {
+        "https://diziwatch.app/dizi/show/sezon-1/bolum-1": page,
+        "https://four.example/iframe.php?v=abc": embed,
+    }
+    monkeypatch.setattr(diziwatch, "_http", lambda url, **kwargs: responses[url])
+
+    assert (
+        DiziwatchConnector(settings).resolve_stream(
+            "https://diziwatch.app/dizi/show/sezon-1/bolum-1"
+        )
+        == "https://cdn/master.m3u8&p=181"
+    )
+
+
+def test_resolve_stream_reports_a_copyright_removal(
+    monkeypatch: pytest.MonkeyPatch, settings: Settings
+) -> None:
+    page = flight(
+        {
+            "player": {
+                "enc": None,
+                "k": None,
+                "sources": [],
+                "copyright": {"text": "Telif nedeniyle bu içerik kaldırılmıştır."},
+            }
+        }
+    )
+    monkeypatch.setattr(diziwatch, "_http", lambda url, **kwargs: page)
+
+    with pytest.raises(RuntimeError, match="Telif nedeniyle"):
+        DiziwatchConnector(settings).resolve_stream(
+            "https://diziwatch.app/dizi/show/sezon-1/bolum-1"
+        )
+
+
+def test_gate_proof_finds_the_helper_after_an_earlier_mention() -> None:
+    gate = {"n": "test123", "b": 12}
+    embed = "if(window.NP_GATE){start();}" + " " * 5000 + NP_GATE_SCRIPT
+
+    assert diziwatch._gate_proof(gate, embed) == "35v"
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        NP_GATE_SCRIPT.replace(
+            "_torn=String.fromCharCode(111,50,79,121,106,54,69,119,71,80)",
+            "_salt='o2Oyj6EwGP'",
+        ),
+        NP_GATE_SCRIPT.replace("[3]>>>20)===0", "[3]&4095)===0"),
+        NP_GATE_SCRIPT.replace("toString(36)", "toString()"),
+    ],
+    ids=["salt", "check", "base"],
+)
+def test_gate_proof_rejects_a_helper_it_cannot_read(script: str) -> None:
+    assert script != NP_GATE_SCRIPT
+
+    with pytest.raises(RuntimeError, match="gate has changed"):
+        diziwatch._gate_proof({"n": "test123", "b": 12}, script)
+
+
+@pytest.mark.parametrize("bits", ["0", -1, 21, 32, 40])
+def test_gate_proof_refuses_an_unreasonable_difficulty(
+    monkeypatch: pytest.MonkeyPatch, bits: object
+) -> None:
+    def no_hashing(text: str) -> list[int]:
+        raise AssertionError("should be refused before hashing")
+
+    monkeypatch.setattr(diziwatch, "_sha256_words", no_hashing)
+
+    with pytest.raises(RuntimeError, match="difficulty"):
+        diziwatch._gate_proof({"n": "abc", "b": bits}, "")
+
+
+def test_gate_proof_refuses_an_unreasonable_helper_difficulty() -> None:
+    script = NP_GATE_SCRIPT.replace(">>>20", ">>>0")
+
+    with pytest.raises(RuntimeError, match="difficulty"):
+        diziwatch._gate_proof({"n": "test123", "b": 12}, script)
+
+
+def test_gate_proof_gives_up_after_the_time_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(diziwatch, "_GATE_TIMEOUT", 0.0)
+    monkeypatch.setattr(diziwatch, "_sha256_words", lambda text: [0xFFFFFFFF] * 8)
+
+    with pytest.raises(RuntimeError, match="too long"):
+        diziwatch._gate_proof({"n": "abc", "b": 12}, "")
